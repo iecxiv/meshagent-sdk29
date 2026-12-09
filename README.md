@@ -5,7 +5,7 @@ MeshCentral Android Agent connects an Android device to a
 support. It is a native Kotlin application and is separate from the MeshCentral
 agents used on Windows, Linux, macOS, and FreeBSD.
 
-This is an unofficial, modified version for unattended remote control on
+This is my unofficial, modified version for unattended remote control on
 Android 10 (SDK 29) and Android TV. See [Origin and license](#origin-and-license).
 
 Pair a device by scanning a MeshCentral QR code, opening an `mc://` pairing
@@ -38,23 +38,15 @@ This repository is derived from
 [Ylianst/MeshCentralAndroidAgent](https://github.com/Ylianst/MeshCentralAndroidAgent),
 the MeshCentral Android agent. The unattended remote access work it builds on
 comes from [Rambomst/MeshCentralAndroidAgent](https://github.com/Rambomst/MeshCentralAndroidAgent)
-(`feature/unattended-remote-access`, commits by Patrick O'Connell). The
-Android 10 changes in this repository were made by iecxiv and are listed
-below. The original commit history is kept.
+(`feature/unattended-remote-access`, commits by Patrick O'Connell). I made the
+Android 10 changes in this repository, and they are listed below. The original
+commit history is kept.
 
 The project is licensed under the Apache License 2.0. The [LICENSE](LICENSE)
-file is the same as the upstream one, and the license still applies to the
+file is the same as the upstream one, and the license still applies to my
 modified files. This is an independent build: it is not affiliated with or
 endorsed by the MeshCentral project, and it is provided as is, without
 warranty.
-
-## Install
-
-There are no published releases of this build yet: build the APK yourself (see
-[Build](#build)) and install it with `adb install`. The official MeshAgent for
-Android is on [Google Play](https://play.google.com/store/apps/details?id=com.meshcentral.agent2),
-and upstream releases are on the
-[Ylianst releases page](https://github.com/Ylianst/MeshCentralAndroidAgent/releases/latest).
 
 ## Requirements
 
@@ -76,10 +68,10 @@ releases require a dedicated signing keystore; see the release guide below.
 
 ## Android 10 (SDK 29) and Android TV changes
 
-This fork adapts the unattended-access build to Android 10 devices, such as
-Android TV boxes. Accessibility screenshots need Android 11, so on Android 10
-the screen is captured with MediaProjection and the accessibility service is
-used only for input. Changes in this fork:
+I adapted the unattended-access build to Android 10 devices, such as Android
+TV boxes. Accessibility screenshots need Android 11, so on Android 10 the
+screen is captured with MediaProjection and the accessibility service is used
+only for input. My changes:
 
 - The "Unattended screenshots require Android 11 or later" notice is no longer
   sent to the viewer on Android 10.
