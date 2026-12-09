@@ -48,6 +48,19 @@ modified files. This is an independent build: it is not affiliated with or
 endorsed by the MeshCentral project, and it is provided as is, without
 warranty.
 
+## Install
+
+Download the APK of this build from the
+[latest release](https://github.com/iecxiv/meshagent-sdk29/releases/latest) and
+install it with `adb install meshagent-sdk29-app-<version>.apk`. Each release
+also includes a `SHA256SUMS` file to check the download.
+
+The official MeshAgent for Android is on
+[Google Play](https://play.google.com/store/apps/details?id=com.meshcentral.agent2),
+and the upstream project publishes its APK and AAB on the
+[Ylianst releases page](https://github.com/Ylianst/MeshCentralAndroidAgent/releases/latest).
+Those are not this build and do not include my Android 10 changes.
+
 ## Requirements
 
 - Android 6.0 (API 23) or later.
