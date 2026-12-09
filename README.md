@@ -54,6 +54,51 @@ root:
 The debug APK is generated under `app/build/outputs/apk/debug/`. Production
 releases require a dedicated signing keystore; see the release guide below.
 
+## Android 10 (SDK 29) and Android TV changes
+
+This fork adapts the unattended-access build to Android 10 devices, such as
+Android TV boxes. Accessibility screenshots need Android 11, so on Android 10
+the screen is captured with MediaProjection and the accessibility service is
+used only for input. Changes in this fork:
+
+- The "Unattended screenshots require Android 11 or later" notice is no longer
+  sent to the viewer on Android 10.
+- The screen-capture consent can be requested while the app is in the
+  background, through an invisible translucent activity
+  (`ProjectionTrampolineActivity`) started by the agent. This needs the
+  `SYSTEM_ALERT_WINDOW` permission.
+- On-screen keyboard navigation: Down from a single-line field enters the
+  visible keyboard, and Enter and Space press keys only after that. Backspace,
+  Escape and typing leave keyboard mode. A hidden keyboard window is ignored.
+- Enter presses the keyboard's own action key, because `ACTION_IME_ENTER`
+  needs Android 11.
+- The accessibility service requests `FLAG_RETRIEVE_INTERACTIVE_WINDOWS` to see
+  the keyboard window, and navigation uses the app window even while the
+  keyboard is the active one.
+- After `SET_TEXT`, the caret is only repositioned when it is not already at the
+  end, so the field does not regain focus and bring the keyboard back.
+
+### One-time device setup
+
+Run both commands once from a computer with `adb` connected to the device (the
+application ID is `com.meshcentral.agent2` in this build; use your own ID if you
+change it in `app/build.gradle`):
+
+```bash
+adb shell appops set com.meshcentral.agent2 PROJECT_MEDIA allow
+adb shell appops set com.meshcentral.agent2 SYSTEM_ALERT_WINDOW allow
+```
+
+- `PROJECT_MEDIA allow` skips Android's screen-capture dialog ("Start now").
+  Without it, someone must accept the dialog on the device for every session.
+- `SYSTEM_ALERT_WINDOW allow` lets the agent start the invisible consent
+  activity from the background on Android 10. Without it, the session only
+  starts while the app is in the foreground.
+
+To revert either one, run the same command with `default` instead of `allow`.
+You can check the state with
+`adb shell appops get com.meshcentral.agent2 PROJECT_MEDIA`.
+
 ## Documentation
 
 - [Documentation site](https://ylianst.github.io/MeshCentralAndroidAgent/) -
