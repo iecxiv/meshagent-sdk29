@@ -1,9 +1,12 @@
-# MeshCentral Android Agent
+# MeshCentral Android Agent (SDK 29)
 
 MeshCentral Android Agent connects an Android device to a
 [MeshCentral](https://www.meshcentral.com) server for remote monitoring and
 support. It is a native Kotlin application and is separate from the MeshCentral
 agents used on Windows, Linux, macOS, and FreeBSD.
+
+This is an unofficial, modified version for unattended remote control on
+Android 10 (SDK 29) and Android TV. See [Origin and license](#origin-and-license).
 
 Pair a device by scanning a MeshCentral QR code, opening an `mc://` pairing
 link, or entering the link manually. After enrollment, the app maintains an
@@ -29,12 +32,29 @@ The app also has an Android TV launcher entry. See the [TV controls and
 limitations](docs/remote-desktop.md#tv-controls) before testing on Fire TV or
 other Android TV devices.
 
+## Origin and license
+
+This repository is derived from
+[Ylianst/MeshCentralAndroidAgent](https://github.com/Ylianst/MeshCentralAndroidAgent),
+the MeshCentral Android agent. The unattended remote access work it builds on
+comes from [Rambomst/MeshCentralAndroidAgent](https://github.com/Rambomst/MeshCentralAndroidAgent)
+(`feature/unattended-remote-access`, commits by Patrick O'Connell). The
+Android 10 changes in this repository were made by iecxiv and are listed
+below. The original commit history is kept.
+
+The project is licensed under the Apache License 2.0. The [LICENSE](LICENSE)
+file is the same as the upstream one, and the license still applies to the
+modified files. This is an independent build: it is not affiliated with or
+endorsed by the MeshCentral project, and it is provided as is, without
+warranty.
+
 ## Install
 
-Install MeshAgent for Android from [Google Play](https://play.google.com/store/apps/details?id=com.meshcentral.agent2).
-
-Or download the APK or AAB from the
-[latest release](https://github.com/Ylianst/MeshCentralAndroidAgent/releases/latest).
+There are no published releases of this build yet: build the APK yourself (see
+[Build](#build)) and install it with `adb install`. The official MeshAgent for
+Android is on [Google Play](https://play.google.com/store/apps/details?id=com.meshcentral.agent2),
+and upstream releases are on the
+[Ylianst releases page](https://github.com/Ylianst/MeshCentralAndroidAgent/releases/latest).
 
 ## Requirements
 
