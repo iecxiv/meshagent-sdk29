@@ -28,6 +28,8 @@ import java.util.concurrent.Executors
 import kotlin.math.absoluteValue
 import kotlin.math.max
 import kotlin.math.min
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -73,6 +75,8 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
     private var passwordNodeKey: String? = null
     // Modifier keys arrive as their own key messages; remembered for shortcuts and shift-selection.
     private var shiftHeld = false
+    // True only after Down moved into the on-screen keyboard; Enter/Space then press its keys.
+    private var inKeyboard = false
     private var ctrlHeld = false
     private var altHeld = false
     // ACTION_SET_SELECTION sorts its endpoints, so keep the moving end separately.
@@ -104,6 +108,10 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        serviceInfo?.let { info ->
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            serviceInfo = info
+        }
         AgentController.init(applicationContext)
         instance = this
         AgentController.refreshInfo()
@@ -131,7 +139,6 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
     fun startDesktop(): Boolean {
         if (!AgentController.hasAuthorizedDesktopTunnel()) return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            AgentController.sendDesktopMessage("Unattended screenshots require Android 11 or later.", timeoutSeconds = null)
             return false
         }
         if (active) return true
@@ -618,16 +625,16 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
         if (keyCode !in 37..40 || ctrlHeld) shiftSelectionNode = null
         if (ctrlHeld) return handleShortcut(keyCode)
         when (keyCode) {
-            8 -> return (keyguardLocked() && keyguardKey("delete_button", null)) || editorKey(KeyEvent.KEYCODE_DEL) || backspaceFocused()
+            8 -> { inKeyboard = false; return (keyguardLocked() && keyguardKey("delete_button", null)) || editorKey(KeyEvent.KEYCODE_DEL) || backspaceFocused() }
             9 -> return editorKey(KeyEvent.KEYCODE_TAB) || moveNavigationFocus(if (shiftHeld) View.FOCUS_BACKWARD else View.FOCUS_FORWARD)
-            13 -> return (keyguardLocked() && keyguardKey("key_enter", null)) || editorKey(KeyEvent.KEYCODE_ENTER) || enterFocused()
+            13 -> return (keyguardLocked() && keyguardKey("key_enter", null)) || imeClickFocused() || editorKey(KeyEvent.KEYCODE_ENTER) || enterFocused()
             46 -> return editorKey(KeyEvent.KEYCODE_FORWARD_DEL) || deleteForwardFocused()
             37 -> return moveFocusOrCursor(KeyEvent.KEYCODE_DPAD_LEFT, View.FOCUS_LEFT, -1, false)
             39 -> return moveFocusOrCursor(KeyEvent.KEYCODE_DPAD_RIGHT, View.FOCUS_RIGHT, 1, false)
             38 -> return moveFocusOrCursor(KeyEvent.KEYCODE_DPAD_UP, View.FOCUS_UP, -1, true)
             40 -> return moveFocusOrCursor(KeyEvent.KEYCODE_DPAD_DOWN, View.FOCUS_DOWN, 1, true)
-            32 -> return if (editableNode() == null) navigation()?.clickFocused() == true else editorKey(KeyEvent.KEYCODE_SPACE) || insertFocused(" ")
-            27 -> return globalAction(GLOBAL_ACTION_BACK)
+            32 -> return if (imeClickFocused()) true else if (editableNode() == null) navigation()?.clickFocused() == true else editorKey(KeyEvent.KEYCODE_SPACE) || insertFocused(" ")
+            27 -> { inKeyboard = false; return globalAction(GLOBAL_ACTION_BACK) }
             36 -> return globalAction(GLOBAL_ACTION_HOME)
             93 -> return globalAction(GLOBAL_ACTION_RECENTS)
             // Codes above the keyboard range are the desktop panel's Android action buttons.
@@ -689,6 +696,8 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
         // often doesn't fire, but key-up always does; the panel and physical typing both send an up.
         if (u(msg[4]) != 1) return true
         shiftSelectionNode = null
+        // Typing means the operator is in the text field, not on the keyboard\'s keys.
+        inKeyboard = false
         val ch = readShort(msg, 5).toChar()
         if (ch == ' ' && editableNode() == null) return navigation()?.clickFocused() == true
         // Lock screen PIN pad: no editable field, so press its buttons by hand.
@@ -948,6 +957,7 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                 node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) return true
             if (keyguardLocked() && keyguardKey("key_enter", null)) return true
+            return imeActionKey()
         }
         return insertFocused("\n")
     }
@@ -974,7 +984,7 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
         return navigation()?.focused()?.takeIf { it.isEditable && it.isFocused }
     }
 
-    private fun navigation(): DesktopNavigation? = rootInActiveWindow?.let { DesktopNavigation(it) }
+    private fun navigation(): DesktopNavigation? = appRoot()?.let { DesktopNavigation(it) }
 
     private fun editableNode(): AccessibilityNodeInfo? = navigation()?.editable()
 
@@ -984,12 +994,93 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
         return true
     }
 
+    // The keyboard window, only while it is actually on screen: a hidden keyboard can linger in the
+    // window list with no visible bounds and must not capture the arrow keys.
+    private fun imeRoot(): AccessibilityNodeInfo? = try {
+        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { w ->
+            val bounds = Rect()
+            w.getBoundsInScreen(bounds)
+            w.root?.takeIf { !bounds.isEmpty && it.isVisibleToUser }
+        }
+    } catch (ex: Exception) {
+        null
+    }
+
+    // If the keyboard window is the active one, the editor still lives in the app window below it.
+    private fun appRoot(): AccessibilityNodeInfo? {
+        val active = rootInActiveWindow
+        val all = try { windows } catch (ex: Exception) { return active }
+        val current = all.firstOrNull { it.isActive } ?: return active
+        if (current.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) return active
+        return all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .maxByOrNull { it.layer }?.root ?: active
+    }
+
+    private fun imeNavigation(): DesktopNavigation? = imeRoot()?.let { DesktopNavigation(it) }
+
+    private fun imeClickFocused(): Boolean {
+        if (!inKeyboard) return false
+        val ime = imeNavigation()
+        if (ime == null) {
+            inKeyboard = false
+            return false
+        }
+        return ime.clickFocused()
+    }
+
+    // Android 10 has no IME_ENTER action: press the keyboard's own action key instead.
+    private fun imeActionKey(): Boolean {
+        val root = imeRoot() ?: return false
+        val ids = listOf("enter", "action", "search", "submit", "done", "go", "send", "next")
+        val labels = setOf("search", "buscar", "go", "ir", "done", "hecho", "enter", "intro", "send", "enviar", "next", "siguiente", "ok", "aceptar")
+        val pending = ArrayDeque<AccessibilityNodeInfo>()
+        pending.addLast(root)
+        var visited = 0
+        while (pending.isNotEmpty() && visited++ < 600) {
+            val n = pending.removeLast()
+            val id = n.viewIdResourceName?.substringAfter('/')?.lowercase().orEmpty()
+            val label = (n.contentDescription ?: n.text)?.toString()?.trim()?.lowercase().orEmpty()
+            if (n.isVisibleToUser && (label in labels || ids.any { id == it || id.endsWith("_$it") || id.startsWith("${it}_") })) {
+                var target: AccessibilityNodeInfo? = n
+                var depth = 0
+                while (target != null && !target.isClickable && depth++ < 4) target = target.parent
+                if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { pending.addLast(it) }
+        }
+        return false
+    }
+
     private fun moveFocusOrCursor(keyCode: Int, direction: Int, delta: Int, line: Boolean): Boolean {
-        if (focusedEditable() != null) {
-            return (!shiftHeld && editorKey(keyCode)) || if (line) moveFocusedCursorLine(delta) else moveFocusedCursor(delta)
+        val editor = focusedEditable()
+        val ime = imeNavigation()
+        if (ime == null) {
+            inKeyboard = false
+        } else {
+            val onKeyboard = ime.focused()
+            if (inKeyboard && onKeyboard != null) {
+                if (ime.moveFocus(direction)) return true
+                // Nowhere to go from the top row: return to the text field.
+                if (direction == View.FOCUS_UP) {
+                    onKeyboard.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS)
+                    inKeyboard = false
+                }
+                return true
+            }
+            if (editor != null && direction == View.FOCUS_DOWN && !shiftHeld && !editor.isMultiLine && ime.moveFocus(direction)) {
+                inKeyboard = true
+                return true
+            }
+        }
+        if (editor != null) {
+            // Up/down in a single-line field have no line to move to: leave the field instead.
+            if (line && !shiftHeld && !editor.isMultiLine && moveNavigationFocus(direction)) return true
+            return (!shiftHeld && editorKey(keyCode)) ||
+                    (if (line) moveFocusedCursorLine(delta) else moveFocusedCursor(delta))
         }
         return moveNavigationFocus(direction)
     }
+
 
     // A shown hint reads back as node text; treat it as empty so it isn't captured as real content.
     private fun fieldText(node: AccessibilityNodeInfo): String {
@@ -1022,7 +1113,8 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
         val args = Bundle()
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
-        setCursor(node, cursor)
+        // SET_TEXT already leaves the caret at the end; a selection action would refocus the field.
+        if (cursor != text.length) setCursor(node, cursor)
         // TextView can take input focus during ACTION_SET_TEXT, displacing a TV keyboard.
         previousFocus?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         shadowNodeKey = nodeKey(node)
