@@ -190,7 +190,7 @@ object AgentController : AgentHost {
     fun shouldKeepForegroundServiceRunning(): Boolean {
         loadServerLink()
         loadSettings()
-        return meshAgent != null || shouldAutoStart() || hasActiveDesktopTunnel()
+        return meshAgent != null || shouldAutoStart() || hasActiveDesktopTunnel() || StandbyPolicy.isPaused(appContext)
     }
 
     fun setMeshServerLink(x: String?) {
@@ -361,6 +361,16 @@ object AgentController : AgentHost {
             return
         }
 
+        // Android 10 and older: the app is not in front, so ask for capture consent through an
+        // invisible activity (needs the "draw over other apps" permission to start from the background).
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            try {
+                appContext.startActivity(ProjectionTrampolineActivity.intent(appContext, tunnel.consentId))
+                return
+            } catch (ex: Exception) {
+                Log.w(TAG, "Unable to start the capture consent activity", ex)
+            }
+        }
         sendDesktopMessage("Remote desktop requires Accessibility unattended access or an open app screen for Android capture consent.", timeoutSeconds = null)
         showToastMessage("Enable unattended access in settings to share the screen in the background.")
         showRuntimeNotification(

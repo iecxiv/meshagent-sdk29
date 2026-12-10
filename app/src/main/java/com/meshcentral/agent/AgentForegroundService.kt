@@ -11,7 +11,10 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -19,10 +22,38 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 
 class AgentForegroundService : Service() {
+    // Android 10 TV builds do not show the session notification, so a toast is repeated while someone is connected.
+    private val toastHandler = Handler(Looper.getMainLooper())
+    private var sessionToast: Toast? = null
+    private var sessionToastText: String? = null
+    private val sessionToastRepeat = object : Runnable {
+        override fun run() {
+            val text = sessionToastText ?: return
+            sessionToast?.cancel()
+            sessionToast = Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).also { it.show() }
+            toastHandler.postDelayed(this, 3000)
+        }
+    }
+
+    private fun updateSessionToast(text: String?) {
+        toastHandler.post {
+            if (text == sessionToastText) return@post
+            sessionToastText = text
+            toastHandler.removeCallbacks(sessionToastRepeat)
+            if (text == null) {
+                sessionToast?.cancel()
+                sessionToast = null
+            } else {
+                sessionToastRepeat.run()
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         AgentController.attachService(this)
         createNotificationChannel(this)
+        StandbyPolicy.register(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,6 +100,10 @@ class AgentForegroundService : Service() {
             NotificationManagerCompat.from(this).cancel(SESSION_NOTIFICATION_ID)
         } catch (_: SecurityException) {
         }
+        toastHandler.removeCallbacks(sessionToastRepeat)
+        sessionToastText = null
+        sessionToast?.cancel()
+        StandbyPolicy.unregister(this)
         AgentController.detachService(this)
         super.onDestroy()
     }
@@ -87,6 +122,7 @@ class AgentForegroundService : Service() {
         val manager = NotificationManagerCompat.from(this)
         val users = if (g_sessionNotification) AgentController.activeSessionUsers() else emptyList()
         if (users.isEmpty()) {
+            updateSessionToast(null)
             try {
                 manager.cancel(SESSION_NOTIFICATION_ID)
             } catch (_: SecurityException) {
@@ -99,6 +135,7 @@ class AgentForegroundService : Service() {
         } else {
             getString(R.string.session_connected_many, users.size)
         }
+        updateSessionToast(getString(R.string.session_active_title) + ": " + text)
         val notification = NotificationCompat.Builder(this, SESSION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_cloud)
             .setContentTitle(getString(R.string.session_active_title))

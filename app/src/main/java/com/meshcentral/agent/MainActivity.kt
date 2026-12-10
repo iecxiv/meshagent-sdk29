@@ -475,11 +475,14 @@ class MainActivity : AppCompatActivity() {
         val builder = AlertDialog.Builder(this)
             .setTitle(getString(R.string.unattended_setup_title))
             .setMessage(getString(R.string.unattended_setup_message, BuildConfig.VERSION_NAME, missingText))
-            .setPositiveButton(R.string.open_accessibility_settings) { _, _ ->
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-            .setNeutralButton(R.string.open_app_settings) { _, _ ->
-                mainFragment?.moveToSettingsPage()
+            .setPositiveButton("How to enable") { _, _ ->
+                val accessibilityMissing = !AgentController.isAccessibilityServiceEnabled()
+                val batteryMissing = !AgentController.isIgnoringBatteryOptimizations()
+                if (accessibilityMissing || batteryMissing) {
+                    AdbSetupDialog.showSetup(this, accessibilityMissing, batteryMissing)
+                } else {
+                    mainFragment?.moveToSettingsPage()
+                }
             }
             .setNegativeButton(R.string.later) { dialog, _ ->
                 unattendedPromptDismissed = true
@@ -628,8 +631,12 @@ class MainActivity : AppCompatActivity() {
         alert = AlertDialog.Builder(this)
             .setTitle(R.string.share_screen_choice_title)
             .setMessage(R.string.share_screen_choice_message)
-            .setPositiveButton(R.string.open_accessibility_settings) { _, _ ->
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            .setPositiveButton("How to enable") { _, _ ->
+                AdbSetupDialog.showSetup(
+                    this,
+                    !AgentController.isAccessibilityServiceEnabled(),
+                    !AgentController.isIgnoringBatteryOptimizations()
+                )
             }
             .setNeutralButton(R.string.share_screen_once) { _, _ ->
                 startMediaProjectionPrompt(id)
