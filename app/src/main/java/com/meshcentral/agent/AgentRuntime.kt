@@ -190,7 +190,7 @@ object AgentController : AgentHost {
     fun shouldKeepForegroundServiceRunning(): Boolean {
         loadServerLink()
         loadSettings()
-        return meshAgent != null || shouldAutoStart() || hasActiveDesktopTunnel()
+        return meshAgent != null || shouldAutoStart() || hasActiveDesktopTunnel() || StandbyPolicy.isPaused(appContext)
     }
 
     fun setMeshServerLink(x: String?) {

@@ -24,6 +24,12 @@
             app:summaryOff="@string/session_notification_off"
             app:defaultValue="false"
             app:useSimpleSummaryProvider="true" />
+        <SwitchPreferenceCompat
+            app:key="pref_disconnect_standby"
+            app:title="Disconnect in standby"
+            app:summaryOn="Disconnected from the server while the screen is off"
+            app:summaryOff="Stays connected while the screen is off"
+            app:defaultValue="false" />
 
     </PreferenceCategory>
     <PreferenceCategory

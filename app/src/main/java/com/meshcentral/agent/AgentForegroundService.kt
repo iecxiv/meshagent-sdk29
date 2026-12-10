@@ -53,6 +53,7 @@ class AgentForegroundService : Service() {
         super.onCreate()
         AgentController.attachService(this)
         createNotificationChannel(this)
+        StandbyPolicy.register(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -102,6 +103,7 @@ class AgentForegroundService : Service() {
         toastHandler.removeCallbacks(sessionToastRepeat)
         sessionToastText = null
         sessionToast?.cancel()
+        StandbyPolicy.unregister(this)
         AgentController.detachService(this)
         super.onDestroy()
     }
