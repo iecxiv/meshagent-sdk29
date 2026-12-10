@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.View
-import androidx.appcompat.app.AlertDialog
 import androidx.navigation.fragment.findNavController
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
@@ -23,12 +22,18 @@ class SettingsFragment : PreferenceFragmentCompat() {
             findPreference<SwitchPreferenceCompat>("pref_autoconsent")?.summary = getString(R.string.enterprise_enforced)
         }
         findPreference<Preference>("pref_unattended_accessibility")?.setOnPreferenceClickListener {
-            AdbSetupDialog.openAccessibility(requireContext())
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             true
         }
         findPreference<Preference>("pref_battery_optimization")?.setOnPreferenceClickListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !AgentController.isIgnoringBatteryOptimizations()) {
-                AdbSetupDialog.show(requireContext(), AdbSetupDialog.Kind.BATTERY)
+                try {
+                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                    intent.data = Uri.parse("package:${requireContext().packageName}")
+                    startActivity(intent)
+                } catch (ex: Exception) {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
             }
             true
         }
