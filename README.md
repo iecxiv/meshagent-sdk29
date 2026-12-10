@@ -102,16 +102,26 @@ only for input. My changes:
   keyboard is the active one.
 - After `SET_TEXT`, the caret is only repositioned when it is not already at the
   end, so the field does not regain focus and bring the keyboard back.
+- Session notifications do not appear on this Android 10 TV, so a toast is shown
+  repeatedly while a client is connected and disappears when it disconnects.
+- The accessibility and battery optimization options no longer try to open
+  system screens that Android TV often lacks. They show a dialog with the adb
+  command each one needs, and the unattended setup prompt uses the same dialogs.
+  Once `WRITE_SECURE_SETTINGS` is granted, the accessibility option enables the
+  service directly.
 
 ### One-time device setup
 
-Run both commands once from a computer with `adb` connected to the device (the
-application ID is `com.meshcentral.agent2` in this build; use your own ID if you
-change it in `app/build.gradle`):
+Run these commands once from a computer with `adb` connected to the device.
+Replace `DEVICE_IP` with the device's IP address. The application ID is
+`com.meshcentral.agent2` in this build; use your own ID if you change it in
+`app/build.gradle`.
+
+Screen capture:
 
 ```bash
-adb shell appops set com.meshcentral.agent2 PROJECT_MEDIA allow
-adb shell appops set com.meshcentral.agent2 SYSTEM_ALERT_WINDOW allow
+adb -s DEVICE_IP shell appops set com.meshcentral.agent2 PROJECT_MEDIA allow
+adb -s DEVICE_IP shell appops set com.meshcentral.agent2 SYSTEM_ALERT_WINDOW allow
 ```
 
 - `PROJECT_MEDIA allow` skips Android's screen-capture dialog ("Start now").
@@ -120,9 +130,53 @@ adb shell appops set com.meshcentral.agent2 SYSTEM_ALERT_WINDOW allow
   activity from the background on Android 10. Without it, the session only
   starts while the app is in the foreground.
 
-To revert either one, run the same command with `default` instead of `allow`.
-You can check the state with
-`adb shell appops get com.meshcentral.agent2 PROJECT_MEDIA`.
+Accessibility service:
+
+```bash
+adb -s DEVICE_IP shell pm grant com.meshcentral.agent2 android.permission.WRITE_SECURE_SETTINGS
+```
+
+After this, open the accessibility option in the app settings and the service is
+enabled. If it shows as enabled but is not bound, restart the device.
+
+Battery optimization:
+
+```bash
+adb -s DEVICE_IP shell dumpsys deviceidle whitelist +com.meshcentral.agent2
+```
+
+To revert the `appops` commands, run them with `default` instead of `allow`. You
+can check one with `adb -s DEVICE_IP shell appops get com.meshcentral.agent2 PROJECT_MEDIA`,
+and the battery whitelist with
+`adb -s DEVICE_IP shell dumpsys deviceidle whitelist | grep agent2`.
+
+### Set the server link with adb
+
+You can pair the device without scanning the QR code or typing the link. Replace
+`mc://......` with your MeshCentral pairing link:
+
+```bash
+adb -s DEVICE_IP shell am start -a android.intent.action.VIEW \
+  -d 'mc://......' \
+  -n com.meshcentral.agent2/com.meshcentral.agent.MainActivity
+```
+
+Pairing links usually contain `$` characters. `adb shell` hands the command to a
+shell on the device, and that shell expands `$` even when the link is inside
+single quotes on your computer. Write a backslash before every `$` in the link,
+or the part after it is silently dropped:
+
+```bash
+-d 'mc://mesh.example.com,AbC1\$dEf2\$gHi3,0123abcd'
+```
+
+The same rule applies to `hardCodedServerLink` in `MainActivity.kt`, where every
+`$` must be written as `\$`.
+
+The app reads the link when its main screen opens and asks for confirmation on
+the device ("Setup to: server?"), so accept it with the remote. If the app is
+already open, stop it first with
+`adb -s DEVICE_IP shell am force-stop com.meshcentral.agent2`.
 
 ## Documentation
 
