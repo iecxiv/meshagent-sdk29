@@ -1,0 +1,719 @@
+diff --git a/README.md b/README.md
+index 70aab0f8fd523990a38114b547978efd862d8278..011a7c37190453ca03de41a870015dbf5328f8ed 100644
+--- a/README.md
++++ b/README.md
+@@ -1,10 +1,13 @@
+-# MeshCentral Android Agent
++# MeshCentral Android Agent (SDK 29)
+ 
+ MeshCentral Android Agent connects an Android device to a
+ [MeshCentral](https://www.meshcentral.com) server for remote monitoring and
+ support. It is a native Kotlin application and is separate from the MeshCentral
+ agents used on Windows, Linux, macOS, and FreeBSD.
+ 
++This is my unofficial, modified version for unattended remote control on
++Android 10 (SDK 29) and Android TV. See [Origin and license](#origin-and-license).
++
+ Pair a device by scanning a MeshCentral QR code, opening an `mc://` pairing
+ link, or entering the link manually. After enrollment, the app maintains an
+ authenticated connection to the server and can:
+@@ -29,12 +32,34 @@ The app also has an Android TV launcher entry. See the [TV controls and
+ limitations](docs/remote-desktop.md#tv-controls) before testing on Fire TV or
+ other Android TV devices.
+ 
++## Origin and license
++
++This repository is derived from
++[Ylianst/MeshCentralAndroidAgent](https://github.com/Ylianst/MeshCentralAndroidAgent),
++the MeshCentral Android agent. The unattended remote access work it builds on
++comes from [Rambomst/MeshCentralAndroidAgent](https://github.com/Rambomst/MeshCentralAndroidAgent)
++(`feature/unattended-remote-access`, commits by Patrick O'Connell). I made the
++Android 10 changes in this repository, and they are listed below. The original
++commit history is kept.
++
++The project is licensed under the Apache License 2.0. The [LICENSE](LICENSE)
++file is the same as the upstream one, and the license still applies to my
++modified files. This is an independent build: it is not affiliated with or
++endorsed by the MeshCentral project, and it is provided as is, without
++warranty.
++
+ ## Install
+ 
+-Install MeshAgent for Android from [Google Play](https://play.google.com/store/apps/details?id=com.meshcentral.agent2).
++Download the APK of this build from the
++[latest release](https://github.com/iecxiv/meshagent-sdk29/releases/latest) and
++install it with `adb install meshagent-sdk29-app-<version>.apk`. Each release
++also includes a `SHA256SUMS` file to check the download.
+ 
+-Or download the APK or AAB from the
+-[latest release](https://github.com/Ylianst/MeshCentralAndroidAgent/releases/latest).
++The official MeshAgent for Android is on
++[Google Play](https://play.google.com/store/apps/details?id=com.meshcentral.agent2),
++and the upstream project publishes its APK and AAB on the
++[Ylianst releases page](https://github.com/Ylianst/MeshCentralAndroidAgent/releases/latest).
++Those are not this build and do not include my Android 10 changes.
+ 
+ ## Requirements
+ 
+@@ -54,6 +79,105 @@ root:
+ The debug APK is generated under `app/build/outputs/apk/debug/`. Production
+ releases require a dedicated signing keystore; see the release guide below.
+ 
++## Android 10 (SDK 29) and Android TV changes
++
++I adapted the unattended-access build to Android 10 devices, such as Android
++TV boxes. Accessibility screenshots need Android 11, so on Android 10 the
++screen is captured with MediaProjection and the accessibility service is used
++only for input. My changes:
++
++- The "Unattended screenshots require Android 11 or later" notice is no longer
++  sent to the viewer on Android 10.
++- The screen-capture consent can be requested while the app is in the
++  background, through an invisible translucent activity
++  (`ProjectionTrampolineActivity`) started by the agent. This needs the
++  `SYSTEM_ALERT_WINDOW` permission.
++- On-screen keyboard navigation: Down from a single-line field enters the
++  visible keyboard, and Enter and Space press keys only after that. Backspace,
++  Escape and typing leave keyboard mode. A hidden keyboard window is ignored.
++- Enter presses the keyboard's own action key, because `ACTION_IME_ENTER`
++  needs Android 11.
++- The accessibility service requests `FLAG_RETRIEVE_INTERACTIVE_WINDOWS` to see
++  the keyboard window, and navigation uses the app window even while the
++  keyboard is the active one.
++- After `SET_TEXT`, the caret is only repositioned when it is not already at the
++  end, so the field does not regain focus and bring the keyboard back.
++- Session notifications do not appear on this Android 10 TV, so a toast is shown
++  repeatedly while a client is connected and disappears when it disconnects.
++- The accessibility and battery optimization options no longer try to open
++  system screens that Android TV often lacks. They show a dialog with the adb
++  command each one needs, and the unattended setup prompt uses the same dialogs.
++  Once `WRITE_SECURE_SETTINGS` is granted, the accessibility option enables the
++  service directly.
++
++### One-time device setup
++
++Run these commands once from a computer with `adb` connected to the device.
++Replace `DEVICE_IP` with the device's IP address. The application ID is
++`com.meshcentral.agent2` in this build; use your own ID if you change it in
++`app/build.gradle`.
++
++Screen capture:
++
++```bash
++adb -s DEVICE_IP shell appops set com.meshcentral.agent2 PROJECT_MEDIA allow
++adb -s DEVICE_IP shell appops set com.meshcentral.agent2 SYSTEM_ALERT_WINDOW allow
++```
++
++- `PROJECT_MEDIA allow` skips Android's screen-capture dialog ("Start now").
++  Without it, someone must accept the dialog on the device for every session.
++- `SYSTEM_ALERT_WINDOW allow` lets the agent start the invisible consent
++  activity from the background on Android 10. Without it, the session only
++  starts while the app is in the foreground.
++
++Accessibility service:
++
++```bash
++adb -s DEVICE_IP shell pm grant com.meshcentral.agent2 android.permission.WRITE_SECURE_SETTINGS
++```
++
++After this, open the accessibility option in the app settings and the service is
++enabled. If it shows as enabled but is not bound, restart the device.
++
++Battery optimization:
++
++```bash
++adb -s DEVICE_IP shell dumpsys deviceidle whitelist +com.meshcentral.agent2
++```
++
++To revert the `appops` commands, run them with `default` instead of `allow`. You
++can check one with `adb -s DEVICE_IP shell appops get com.meshcentral.agent2 PROJECT_MEDIA`,
++and the battery whitelist with
++`adb -s DEVICE_IP shell dumpsys deviceidle whitelist | grep agent2`.
++
++### Set the server link with adb
++
++You can pair the device without scanning the QR code or typing the link. Replace
++`mc://......` with your MeshCentral pairing link:
++
++```bash
++adb -s DEVICE_IP shell am start -a android.intent.action.VIEW \
++  -d 'mc://......' \
++  -n com.meshcentral.agent2/com.meshcentral.agent.MainActivity
++```
++
++Pairing links usually contain `$` characters. `adb shell` hands the command to a
++shell on the device, and that shell expands `$` even when the link is inside
++single quotes on your computer. Write a backslash before every `$` in the link,
++or the part after it is silently dropped:
++
++```bash
++-d 'mc://mesh.example.com,AbC1\$dEf2\$gHi3,0123abcd'
++```
++
++The same rule applies to `hardCodedServerLink` in `MainActivity.kt`, where every
++`$` must be written as `\$`.
++
++The app reads the link when its main screen opens and asks for confirmation on
++the device ("Setup to: server?"), so accept it with the remote. If the app is
++already open, stop it first with
++`adb -s DEVICE_IP shell am force-stop com.meshcentral.agent2`.
++
+ ## Documentation
+ 
+ - [Documentation site](https://ylianst.github.io/MeshCentralAndroidAgent/) -
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index c063edc6ed4e7b2d0181e327b1924dc89bdba2ea..ee32f2c2764f2ad9aad581b97981d49940f74a19 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -20,10 +20,14 @@
+     <uses-permission android:name="${allFilesAccessPermission}" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++    <!-- Lets the agent start the invisible capture-consent activity from the background on Android 10. -->
++    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
++    <!-- Not grantable from the UI: granted once with adb so the settings button can enable the accessibility service. -->
++    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+     <!-- Wake the display for a remote session; Android 14+ only honours that with TURN_SCREEN_ON. -->
+     <uses-permission android:name="android.permission.WAKE_LOCK" />
+     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+@@ -82,6 +86,13 @@
+                 <action android:name="com.google.firebase.INSTANCE_ID_EVENT" />
+             </intent-filter>
+         </service>
++        <activity
++            android:name=".ProjectionTrampolineActivity"
++            android:exported="false"
++            android:excludeFromRecents="true"
++            android:taskAffinity=""
++            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
++
+         <service
+             android:name=".ScreenCaptureService"
+             android:exported="false"
+diff --git a/app/src/main/java/com/meshcentral/agent/AdbSetupDialog.kt b/app/src/main/java/com/meshcentral/agent/AdbSetupDialog.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d129f93eb9ccc0cdb13e17c6e33f5759edbf694a
+--- /dev/null
++++ b/app/src/main/java/com/meshcentral/agent/AdbSetupDialog.kt
+@@ -0,0 +1,91 @@
++package com.meshcentral.agent
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.pm.PackageManager
++import android.provider.Settings
++import android.widget.Toast
++import androidx.appcompat.app.AlertDialog
++
++// The accessibility and battery screens are missing on many Android TV builds, so these dialogs
++// explain the one adb command each setting needs.
++object AdbSetupDialog {
++    enum class Kind { ACCESSIBILITY, BATTERY }
++
++    fun command(context: Context, kind: Kind): String = when (kind) {
++        Kind.ACCESSIBILITY -> "adb -s DEVICE_IP shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
++        Kind.BATTERY -> "adb -s DEVICE_IP shell dumpsys deviceidle whitelist +${context.packageName}"
++    }
++
++    // Both dialogs also list the two appops grants that remote desktop needs on Android 10.
++    fun commands(context: Context, kind: Kind): List<String> = listOf(
++        command(context, kind),
++        "adb -s DEVICE_IP shell appops set ${context.packageName} PROJECT_MEDIA allow",
++        "adb -s DEVICE_IP shell appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow"
++    )
++
++    // Works only once WRITE_SECURE_SETTINGS has been granted with adb.
++    fun enableAccessibilityIfPermitted(context: Context): Boolean {
++        if (context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return false
++        return try {
++            val component = ComponentName(context, MeshAccessibilityService::class.java)
++            val resolver = context.contentResolver
++            val current = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
++            val services = current.split(':').filter { it.isNotBlank() }
++            if (services.none { ComponentName.unflattenFromString(it) == component }) {
++                Settings.Secure.putString(
++                    resolver,
++                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
++                    (services + component.flattenToString()).joinToString(":")
++                )
++            }
++            Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
++            true
++        } catch (_: Exception) {
++            false
++        }
++    }
++
++    // Enables the service when allowed, otherwise explains how to grant the permission.
++    fun openAccessibility(context: Context) {
++        if (enableAccessibilityIfPermitted(context)) {
++            Toast.makeText(context, "Accessibility service enabled", Toast.LENGTH_SHORT).show()
++        } else {
++            show(context, Kind.ACCESSIBILITY)
++        }
++    }
++
++    // Initial setup prompt: one dialog with the commands for whatever is still missing.
++    fun showSetup(context: Context, accessibilityMissing: Boolean, batteryMissing: Boolean) {
++        var needAccessibility = accessibilityMissing
++        if (needAccessibility && enableAccessibilityIfPermitted(context)) {
++            Toast.makeText(context, "Accessibility service enabled", Toast.LENGTH_SHORT).show()
++            needAccessibility = false
++        }
++        if (!needAccessibility && !batteryMissing) return
++        val commands = ArrayList<String>()
++        if (needAccessibility) commands.add(command(context, Kind.ACCESSIBILITY))
++        if (batteryMissing) commands.add(command(context, Kind.BATTERY))
++        commands.add("adb -s DEVICE_IP shell appops set ${context.packageName} PROJECT_MEDIA allow")
++        commands.add("adb -s DEVICE_IP shell appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow")
++        AlertDialog.Builder(context)
++            .setTitle("How to enable")
++            .setMessage("Run these commands from a computer, replacing DEVICE_IP with this device's IP address:\n\n" + commands.joinToString("\n\n"))
++            .setPositiveButton(android.R.string.ok, null)
++            .show()
++    }
++
++    fun show(context: Context, kind: Kind) {
++        val title = if (kind == Kind.ACCESSIBILITY) "Accessibility" else "Battery optimization"
++        val intro = if (kind == Kind.ACCESSIBILITY) {
++            "Run these commands once from a computer, replacing DEVICE_IP with this device's IP address. After the first one, open this option again and the service is enabled:"
++        } else {
++            "Run this command from a computer, replacing DEVICE_IP with this device's IP address:"
++        }
++        AlertDialog.Builder(context)
++            .setTitle(title)
++            .setMessage(intro + "\n\n" + (if (kind == Kind.BATTERY) listOf(command(context, kind)) else commands(context, kind)).joinToString("\n\n"))
++            .setPositiveButton(android.R.string.ok, null)
++            .show()
++    }
++}
+diff --git a/app/src/main/java/com/meshcentral/agent/AgentForegroundService.kt b/app/src/main/java/com/meshcentral/agent/AgentForegroundService.kt
+index 3626dcf0971475037281d1432a966866c483627c..239e67501b692b96dc8ba15953f152468f629e71 100644
+--- a/app/src/main/java/com/meshcentral/agent/AgentForegroundService.kt
++++ b/app/src/main/java/com/meshcentral/agent/AgentForegroundService.kt
+@@ -11,7 +11,10 @@ import android.content.pm.ServiceInfo
+ import android.graphics.Color
+ import android.net.Uri
+ import android.os.Build
++import android.os.Handler
+ import android.os.IBinder
++import android.os.Looper
++import android.widget.Toast
+ import androidx.core.app.NotificationCompat
+ import androidx.core.app.NotificationManagerCompat
+ import androidx.core.app.ServiceCompat
+@@ -19,6 +22,33 @@ import androidx.core.content.ContextCompat
+ import androidx.core.net.toUri
+ 
+ class AgentForegroundService : Service() {
++    // Android 10 TV builds do not show the session notification, so a toast is repeated while someone is connected.
++    private val toastHandler = Handler(Looper.getMainLooper())
++    private var sessionToast: Toast? = null
++    private var sessionToastText: String? = null
++    private val sessionToastRepeat = object : Runnable {
++        override fun run() {
++            val text = sessionToastText ?: return
++            sessionToast?.cancel()
++            sessionToast = Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).also { it.show() }
++            toastHandler.postDelayed(this, 3000)
++        }
++    }
++
++    private fun updateSessionToast(text: String?) {
++        toastHandler.post {
++            if (text == sessionToastText) return@post
++            sessionToastText = text
++            toastHandler.removeCallbacks(sessionToastRepeat)
++            if (text == null) {
++                sessionToast?.cancel()
++                sessionToast = null
++            } else {
++                sessionToastRepeat.run()
++            }
++        }
++    }
++
+     override fun onCreate() {
+         super.onCreate()
+         AgentController.attachService(this)
+@@ -69,6 +99,9 @@ class AgentForegroundService : Service() {
+             NotificationManagerCompat.from(this).cancel(SESSION_NOTIFICATION_ID)
+         } catch (_: SecurityException) {
+         }
++        toastHandler.removeCallbacks(sessionToastRepeat)
++        sessionToastText = null
++        sessionToast?.cancel()
+         AgentController.detachService(this)
+         super.onDestroy()
+     }
+@@ -87,6 +120,7 @@ class AgentForegroundService : Service() {
+         val manager = NotificationManagerCompat.from(this)
+         val users = if (g_sessionNotification) AgentController.activeSessionUsers() else emptyList()
+         if (users.isEmpty()) {
++            updateSessionToast(null)
+             try {
+                 manager.cancel(SESSION_NOTIFICATION_ID)
+             } catch (_: SecurityException) {
+@@ -99,6 +133,7 @@ class AgentForegroundService : Service() {
+         } else {
+             getString(R.string.session_connected_many, users.size)
+         }
++        updateSessionToast(getString(R.string.session_active_title) + ": " + text)
+         val notification = NotificationCompat.Builder(this, SESSION_CHANNEL_ID)
+             .setSmallIcon(R.drawable.ic_cloud)
+             .setContentTitle(getString(R.string.session_active_title))
+diff --git a/app/src/main/java/com/meshcentral/agent/AgentRuntime.kt b/app/src/main/java/com/meshcentral/agent/AgentRuntime.kt
+index 5ef873c24480e20e6cdb4b82677d36b347c141e3..23bc994377ad49b0a820ebbd0d4835ec7e731a1a 100644
+--- a/app/src/main/java/com/meshcentral/agent/AgentRuntime.kt
++++ b/app/src/main/java/com/meshcentral/agent/AgentRuntime.kt
+@@ -361,6 +361,16 @@ object AgentController : AgentHost {
+             return
+         }
+ 
++        // Android 10 and older: the app is not in front, so ask for capture consent through an
++        // invisible activity (needs the "draw over other apps" permission to start from the background).
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
++            try {
++                appContext.startActivity(ProjectionTrampolineActivity.intent(appContext, tunnel.consentId))
++                return
++            } catch (ex: Exception) {
++                Log.w(TAG, "Unable to start the capture consent activity", ex)
++            }
++        }
+         sendDesktopMessage("Remote desktop requires Accessibility unattended access or an open app screen for Android capture consent.", timeoutSeconds = null)
+         showToastMessage("Enable unattended access in settings to share the screen in the background.")
+         showRuntimeNotification(
+diff --git a/app/src/main/java/com/meshcentral/agent/MainActivity.kt b/app/src/main/java/com/meshcentral/agent/MainActivity.kt
+index c088961c668fef3c25878799cfe1b7ac20255875..2cbfab6b6c81e1edab5024934073d11a544f5198 100644
+--- a/app/src/main/java/com/meshcentral/agent/MainActivity.kt
++++ b/app/src/main/java/com/meshcentral/agent/MainActivity.kt
+@@ -475,11 +475,14 @@ class MainActivity : AppCompatActivity() {
+         val builder = AlertDialog.Builder(this)
+             .setTitle(getString(R.string.unattended_setup_title))
+             .setMessage(getString(R.string.unattended_setup_message, BuildConfig.VERSION_NAME, missingText))
+-            .setPositiveButton(R.string.open_accessibility_settings) { _, _ ->
+-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+-            }
+-            .setNeutralButton(R.string.open_app_settings) { _, _ ->
+-                mainFragment?.moveToSettingsPage()
++            .setPositiveButton("How to enable") { _, _ ->
++                val accessibilityMissing = !AgentController.isAccessibilityServiceEnabled()
++                val batteryMissing = !AgentController.isIgnoringBatteryOptimizations()
++                if (accessibilityMissing || batteryMissing) {
++                    AdbSetupDialog.showSetup(this, accessibilityMissing, batteryMissing)
++                } else {
++                    mainFragment?.moveToSettingsPage()
++                }
+             }
+             .setNegativeButton(R.string.later) { dialog, _ ->
+                 unattendedPromptDismissed = true
+@@ -628,8 +631,12 @@ class MainActivity : AppCompatActivity() {
+         alert = AlertDialog.Builder(this)
+             .setTitle(R.string.share_screen_choice_title)
+             .setMessage(R.string.share_screen_choice_message)
+-            .setPositiveButton(R.string.open_accessibility_settings) { _, _ ->
+-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
++            .setPositiveButton("How to enable") { _, _ ->
++                AdbSetupDialog.showSetup(
++                    this,
++                    !AgentController.isAccessibilityServiceEnabled(),
++                    !AgentController.isIgnoringBatteryOptimizations()
++                )
+             }
+             .setNeutralButton(R.string.share_screen_once) { _, _ ->
+                 startMediaProjectionPrompt(id)
+diff --git a/app/src/main/java/com/meshcentral/agent/MeshAccessibilityService.kt b/app/src/main/java/com/meshcentral/agent/MeshAccessibilityService.kt
+index c74a188e78b0d91931651aad4bb706edfbf89f9b..649d9a160d2c1cb2bbd3da244495e705b2819592 100644
+--- a/app/src/main/java/com/meshcentral/agent/MeshAccessibilityService.kt
++++ b/app/src/main/java/com/meshcentral/agent/MeshAccessibilityService.kt
+@@ -28,6 +28,8 @@ import java.util.concurrent.Executors
+ import kotlin.math.absoluteValue
+ import kotlin.math.max
+ import kotlin.math.min
++import android.accessibilityservice.AccessibilityServiceInfo
++import android.view.accessibility.AccessibilityWindowInfo
+ 
+ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+     private val mainHandler = Handler(Looper.getMainLooper())
+@@ -73,6 +75,8 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+     private var passwordNodeKey: String? = null
+     // Modifier keys arrive as their own key messages; remembered for shortcuts and shift-selection.
+     private var shiftHeld = false
++    // True only after Down moved into the on-screen keyboard; Enter/Space then press its keys.
++    private var inKeyboard = false
+     private var ctrlHeld = false
+     private var altHeld = false
+     // ACTION_SET_SELECTION sorts its endpoints, so keep the moving end separately.
+@@ -104,6 +108,10 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+ 
+     override fun onServiceConnected() {
+         super.onServiceConnected()
++        serviceInfo?.let { info ->
++            info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
++            serviceInfo = info
++        }
+         AgentController.init(applicationContext)
+         instance = this
+         AgentController.refreshInfo()
+@@ -131,7 +139,6 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+     fun startDesktop(): Boolean {
+         if (!AgentController.hasAuthorizedDesktopTunnel()) return false
+         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+-            AgentController.sendDesktopMessage("Unattended screenshots require Android 11 or later.", timeoutSeconds = null)
+             return false
+         }
+         if (active) return true
+@@ -618,16 +625,16 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+         if (keyCode !in 37..40 || ctrlHeld) shiftSelectionNode = null
+         if (ctrlHeld) return handleShortcut(keyCode)
+         when (keyCode) {
+-            8 -> return (keyguardLocked() && keyguardKey("delete_button", null)) || editorKey(KeyEvent.KEYCODE_DEL) || backspaceFocused()
++            8 -> { inKeyboard = false; return (keyguardLocked() && keyguardKey("delete_button", null)) || editorKey(KeyEvent.KEYCODE_DEL) || backspaceFocused() }
+             9 -> return editorKey(KeyEvent.KEYCODE_TAB) || moveNavigationFocus(if (shiftHeld) View.FOCUS_BACKWARD else View.FOCUS_FORWARD)
+-            13 -> return (keyguardLocked() && keyguardKey("key_enter", null)) || editorKey(KeyEvent.KEYCODE_ENTER) || enterFocused()
++            13 -> return (keyguardLocked() && keyguardKey("key_enter", null)) || imeClickFocused() || editorKey(KeyEvent.KEYCODE_ENTER) || enterFocused()
+             46 -> return editorKey(KeyEvent.KEYCODE_FORWARD_DEL) || deleteForwardFocused()
+             37 -> return moveFocusOrCursor(KeyEvent.KEYCODE_DPAD_LEFT, View.FOCUS_LEFT, -1, false)
+             39 -> return moveFocusOrCursor(KeyEvent.KEYCODE_DPAD_RIGHT, View.FOCUS_RIGHT, 1, false)
+             38 -> return moveFocusOrCursor(KeyEvent.KEYCODE_DPAD_UP, View.FOCUS_UP, -1, true)
+             40 -> return moveFocusOrCursor(KeyEvent.KEYCODE_DPAD_DOWN, View.FOCUS_DOWN, 1, true)
+-            32 -> return if (editableNode() == null) navigation()?.clickFocused() == true else editorKey(KeyEvent.KEYCODE_SPACE) || insertFocused(" ")
+-            27 -> return globalAction(GLOBAL_ACTION_BACK)
++            32 -> return if (imeClickFocused()) true else if (editableNode() == null) navigation()?.clickFocused() == true else editorKey(KeyEvent.KEYCODE_SPACE) || insertFocused(" ")
++            27 -> { inKeyboard = false; return globalAction(GLOBAL_ACTION_BACK) }
+             36 -> return globalAction(GLOBAL_ACTION_HOME)
+             93 -> return globalAction(GLOBAL_ACTION_RECENTS)
+             // Codes above the keyboard range are the desktop panel's Android action buttons.
+@@ -689,6 +696,8 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+         // often doesn't fire, but key-up always does; the panel and physical typing both send an up.
+         if (u(msg[4]) != 1) return true
+         shiftSelectionNode = null
++        // Typing means the operator is in the text field, not on the keyboard\'s keys.
++        inKeyboard = false
+         val ch = readShort(msg, 5).toChar()
+         if (ch == ' ' && editableNode() == null) return navigation()?.clickFocused() == true
+         // Lock screen PIN pad: no editable field, so press its buttons by hand.
+@@ -948,6 +957,7 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                 node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) return true
+             if (keyguardLocked() && keyguardKey("key_enter", null)) return true
++            return imeActionKey()
+         }
+         return insertFocused("\n")
+     }
+@@ -974,7 +984,7 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+         return navigation()?.focused()?.takeIf { it.isEditable && it.isFocused }
+     }
+ 
+-    private fun navigation(): DesktopNavigation? = rootInActiveWindow?.let { DesktopNavigation(it) }
++    private fun navigation(): DesktopNavigation? = appRoot()?.let { DesktopNavigation(it) }
+ 
+     private fun editableNode(): AccessibilityNodeInfo? = navigation()?.editable()
+ 
+@@ -984,13 +994,94 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+         return true
+     }
+ 
++    // The keyboard window, only while it is actually on screen: a hidden keyboard can linger in the
++    // window list with no visible bounds and must not capture the arrow keys.
++    private fun imeRoot(): AccessibilityNodeInfo? = try {
++        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { w ->
++            val bounds = Rect()
++            w.getBoundsInScreen(bounds)
++            w.root?.takeIf { !bounds.isEmpty && it.isVisibleToUser }
++        }
++    } catch (ex: Exception) {
++        null
++    }
++
++    // If the keyboard window is the active one, the editor still lives in the app window below it.
++    private fun appRoot(): AccessibilityNodeInfo? {
++        val active = rootInActiveWindow
++        val all = try { windows } catch (ex: Exception) { return active }
++        val current = all.firstOrNull { it.isActive } ?: return active
++        if (current.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD) return active
++        return all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
++            .maxByOrNull { it.layer }?.root ?: active
++    }
++
++    private fun imeNavigation(): DesktopNavigation? = imeRoot()?.let { DesktopNavigation(it) }
++
++    private fun imeClickFocused(): Boolean {
++        if (!inKeyboard) return false
++        val ime = imeNavigation()
++        if (ime == null) {
++            inKeyboard = false
++            return false
++        }
++        return ime.clickFocused()
++    }
++
++    // Android 10 has no IME_ENTER action: press the keyboard's own action key instead.
++    private fun imeActionKey(): Boolean {
++        val root = imeRoot() ?: return false
++        val ids = listOf("enter", "action", "search", "submit", "done", "go", "send", "next")
++        val labels = setOf("search", "buscar", "go", "ir", "done", "hecho", "enter", "intro", "send", "enviar", "next", "siguiente", "ok", "aceptar")
++        val pending = ArrayDeque<AccessibilityNodeInfo>()
++        pending.addLast(root)
++        var visited = 0
++        while (pending.isNotEmpty() && visited++ < 600) {
++            val n = pending.removeLast()
++            val id = n.viewIdResourceName?.substringAfter('/')?.lowercase().orEmpty()
++            val label = (n.contentDescription ?: n.text)?.toString()?.trim()?.lowercase().orEmpty()
++            if (n.isVisibleToUser && (label in labels || ids.any { id == it || id.endsWith("_$it") || id.startsWith("${it}_") })) {
++                var target: AccessibilityNodeInfo? = n
++                var depth = 0
++                while (target != null && !target.isClickable && depth++ < 4) target = target.parent
++                if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
++            }
++            for (i in 0 until n.childCount) n.getChild(i)?.let { pending.addLast(it) }
++        }
++        return false
++    }
++
+     private fun moveFocusOrCursor(keyCode: Int, direction: Int, delta: Int, line: Boolean): Boolean {
+-        if (focusedEditable() != null) {
+-            return (!shiftHeld && editorKey(keyCode)) || if (line) moveFocusedCursorLine(delta) else moveFocusedCursor(delta)
++        val editor = focusedEditable()
++        val ime = imeNavigation()
++        if (ime == null) {
++            inKeyboard = false
++        } else {
++            val onKeyboard = ime.focused()
++            if (inKeyboard && onKeyboard != null) {
++                if (ime.moveFocus(direction)) return true
++                // Nowhere to go from the top row: return to the text field.
++                if (direction == View.FOCUS_UP) {
++                    onKeyboard.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS)
++                    inKeyboard = false
++                }
++                return true
++            }
++            if (editor != null && direction == View.FOCUS_DOWN && !shiftHeld && !editor.isMultiLine && ime.moveFocus(direction)) {
++                inKeyboard = true
++                return true
++            }
++        }
++        if (editor != null) {
++            // Up/down in a single-line field have no line to move to: leave the field instead.
++            if (line && !shiftHeld && !editor.isMultiLine && moveNavigationFocus(direction)) return true
++            return (!shiftHeld && editorKey(keyCode)) ||
++                    (if (line) moveFocusedCursorLine(delta) else moveFocusedCursor(delta))
+         }
+         return moveNavigationFocus(direction)
+     }
+ 
++
+     // A shown hint reads back as node text; treat it as empty so it isn't captured as real content.
+     private fun fieldText(node: AccessibilityNodeInfo): String {
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText) return ""
+@@ -1022,7 +1113,8 @@ class MeshAccessibilityService : AccessibilityService(), RemoteDesktopProvider {
+         val args = Bundle()
+         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+-        setCursor(node, cursor)
++        // SET_TEXT already leaves the caret at the end; a selection action would refocus the field.
++        if (cursor != text.length) setCursor(node, cursor)
+         // TextView can take input focus during ACTION_SET_TEXT, displacing a TV keyboard.
+         previousFocus?.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+         shadowNodeKey = nodeKey(node)
+diff --git a/app/src/main/java/com/meshcentral/agent/ProjectionTrampolineActivity.kt b/app/src/main/java/com/meshcentral/agent/ProjectionTrampolineActivity.kt
+new file mode 100644
+index 0000000000000000000000000000000000000000..1adb8141e4e8dc8a24e1f132df89c2e0e9dedcfc
+--- /dev/null
++++ b/app/src/main/java/com/meshcentral/agent/ProjectionTrampolineActivity.kt
+@@ -0,0 +1,57 @@
++package com.meshcentral.agent
++
++import android.content.Context
++import android.content.Intent
++import android.media.projection.MediaProjectionManager
++import android.os.Bundle
++import androidx.activity.ComponentActivity
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.core.content.ContextCompat
++
++// Invisible bridge: the agent service cannot show the system screen-capture prompt on Android 10
++// unless an activity is in front, so it starts this translucent one, which asks and finishes.
++class ProjectionTrampolineActivity : ComponentActivity() {
++    private var sessionId: String? = null
++
++    private val captureLauncher = registerForActivityResult(
++        ActivityResultContracts.StartActivityForResult()
++    ) { result ->
++        val id = sessionId
++        if (id != null && AgentController.isDesktopSessionAuthorized(id)) {
++            val data = result.data
++            if (result.resultCode == RESULT_OK && data != null) {
++                ContextCompat.startForegroundService(this, ScreenCaptureService.getStartIntent(this, result.resultCode, data, id))
++            } else {
++                AgentController.cancelDesktopSession(id)
++            }
++        }
++        finish()
++    }
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        val id = intent.getStringExtra(EXTRA_SESSION_ID)
++        sessionId = id
++        if (savedInstanceState != null) return
++        if (id == null || !AgentController.isDesktopSessionAuthorized(id) || AgentController.isRemoteDesktopRunning()) {
++            finish()
++            return
++        }
++        try {
++            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
++            captureLauncher.launch(manager.createScreenCaptureIntent())
++        } catch (ex: Exception) {
++            AgentController.cancelDesktopSession(id)
++            finish()
++        }
++    }
++
++    companion object {
++        private const val EXTRA_SESSION_ID = "SESSION_ID"
++
++        fun intent(context: Context, sessionId: String): Intent =
++            Intent(context, ProjectionTrampolineActivity::class.java)
++                .putExtra(EXTRA_SESSION_ID, sessionId)
++                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
++    }
++}
+diff --git a/app/src/main/java/com/meshcentral/agent/SettingsFragment.kt b/app/src/main/java/com/meshcentral/agent/SettingsFragment.kt
+index 36ecb3b1c2f5b1d33a4481fc088bf656b22edbf5..17fd9f230cffb126e6f160f9d3779af4ee23c81a 100644
+--- a/app/src/main/java/com/meshcentral/agent/SettingsFragment.kt
++++ b/app/src/main/java/com/meshcentral/agent/SettingsFragment.kt
+@@ -6,6 +6,7 @@ import android.net.Uri
+ import android.os.Build
+ import android.provider.Settings
+ import android.view.View
++import androidx.appcompat.app.AlertDialog
+ import androidx.navigation.fragment.findNavController
+ import androidx.preference.Preference
+ import androidx.preference.PreferenceFragmentCompat
+@@ -22,18 +23,12 @@ class SettingsFragment : PreferenceFragmentCompat() {
+             findPreference<SwitchPreferenceCompat>("pref_autoconsent")?.summary = getString(R.string.enterprise_enforced)
+         }
+         findPreference<Preference>("pref_unattended_accessibility")?.setOnPreferenceClickListener {
+-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
++            AdbSetupDialog.openAccessibility(requireContext())
+             true
+         }
+         findPreference<Preference>("pref_battery_optimization")?.setOnPreferenceClickListener {
+             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !AgentController.isIgnoringBatteryOptimizations()) {
+-                try {
+-                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+-                    intent.data = Uri.parse("package:${requireContext().packageName}")
+-                    startActivity(intent)
+-                } catch (ex: Exception) {
+-                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+-                }
++                AdbSetupDialog.show(requireContext(), AdbSetupDialog.Kind.BATTERY)
+             }
+             true
+         }
